@@ -1,0 +1,25 @@
+# Data
+01_raw_data/
+02_clean_data/
+03_merged_data/
+
+# Backups
+00_backup/
+00_backups/
+
+# Local R library
+container_R_library/
+
+# Bulk/generated outputs
+04_outputs/
+04_results/
+
+# Temporary R files
+.Rhistory
+.RData
+.Rproj.user/
+
+# Miscellaneous temporary output
+Rplot.png
+run_objective2.txt
+

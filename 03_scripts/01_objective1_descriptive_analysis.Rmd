@@ -1,0 +1,2173 @@
+---
+title: 'Objective 1: Descriptive Analysis of Malaria Incidence and Environmental Covariates'
+author: "Rabecca"
+date: "2026-07-13"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# 1. Purpose of this analysis
+
+This analysis addresses Objective 1 of the study:
+
+> To describe the spatial and temporal distribution of malaria incidence, entomological indicators, and environmental covariates across the selected counties in Kenya for the period 2016--2025.
+
+At this stage, the analysis focuses on the cleaned and merged baseline malaria-environment dataset. This dataset already contains malaria cases, population, malaria incidence per 1000 population, log population, rainfall, temperature, NDVI, and land-cover proportions.
+
+The analysis begins with descriptive summaries of malaria incidence across counties and over time. Environmental and entomological descriptive analyses will be added after the malaria incidence section.
+
+```{r}
+setwd("~/Malaria_Project")
+library(readr)
+library(dplyr)
+library(ggplot2)
+library(lubridate)
+library(tidyr)
+```
+
+```{r}
+baseline_data <- read_csv(
+  "../02_clean_data/merged/monthly_case_environment_base_2016_2025.csv",
+  show_col_types = FALSE
+)
+
+glimpse(baseline_data)
+```
+
+```{r}
+baseline_data %>%
+  summarise(
+    rows = n(),
+    counties = n_distinct(county),
+    first_date = min(date),
+    last_date = max(date)
+  )
+```
+
+# 2. Malaria incidence by county
+
+This section summarises malaria burden across the selected counties using total malaria cases and mean malaria incidence per 1000 population.
+
+```{r}
+# Calculate annual malaria incidence for each county
+county_annual <- baseline_data %>%
+  group_by(county, year) %>%
+  summarise(
+    cases = sum(malaria_cases, na.rm = TRUE),
+    population = first(population),
+    .groups = "drop"
+  ) %>%
+  mutate(annual_incidence = cases / population * 1000)
+
+malaria_by_county <- county_annual %>%
+  group_by(county) %>%
+  summarise(
+    average_annual_incidence = mean(annual_incidence, na.rm = TRUE),
+    .groups = "drop"
+  )
+```
+
+```{r}
+p1 <- ggplot(
+  malaria_by_county,
+  aes(
+    x = reorder(county, average_annual_incidence),
+    y = average_annual_incidence
+  )
+) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(
+    title = "Average Annual Malaria Incidence by County, 2016–2025",
+    x = "County",
+    y = "Average annual incidence per 1,000 population"
+  ) +
+  theme_minimal()
+
+p1
+
+ggsave(
+  "../04_outputs/plots/average_annual_incidence_by_county.png",
+  p1,
+  width = 10,
+  height = 7,
+  dpi = 300
+)
+```
+
+
+
+The figure demonstrates marked spatial heterogeneity in average annual malaria incidence across the selected counties from 2016 to 2025. Turkana, Migori and Kisumu recorded the highest average annual incidence, while Kirinyaga, Marsabit and Isiolo recorded the lowest. This pattern highlights substantial geographical variation in malaria burden across the study area.
+
+# 3. Monthly malaria incidence trend
+
+This section describes monthly changes in malaria incidence across the selected counties from 2016 to 2025. Monthly malaria incidence was calculated by dividing the total malaria cases reported in all study counties by their combined population and multiplying by 1,000.
+
+```{r}
+monthly_trend <- baseline_data %>%
+  group_by(date) %>%
+  summarise(
+    cases = sum(malaria_cases, na.rm = TRUE),
+    population = sum(population, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    monthly_incidence = cases / population * 1000
+  )
+```
+
+```{r}
+p2 <- ggplot(monthly_trend, aes(date, monthly_incidence)) +
+  geom_line(color = "steelblue", linewidth = 0.8) +
+  labs(
+    title = "Monthly Malaria Incidence Trend, 2016–2025",
+    x = "Year",
+    y = "Monthly malaria incidence per 1,000 population"
+  ) +
+  theme_minimal()
+
+p2
+ggsave(
+  "../04_outputs/plots/monthly_malaria_incidence_trend.png",
+  p2,
+  width = 10,
+  height = 6,
+  dpi = 300
+)
+```
+
+The monthly malaria incidence trend shows how malaria incidence varied over time across the combined study population from 2016 to 2025. The fluctuations in the line indicate periods of higher and lower malaria incidence, with visible peaks representing months when the malaria burden increased and declines representing months when incidence reduced. Overall, the pattern demonstrates substantial temporal variation in malaria incidence during the study period.
+-----------------
+
+
+```{r}
+# ==========================================================
+# 3B. MONTHLY MALARIA INCIDENCE BY COUNTY
+#     WITH OVERALL MONTHLY AVERAGE
+# ==========================================================
+
+county_monthly_incidence <- baseline_data %>%
+  mutate(
+    date = as.Date(date)
+  ) %>%
+  group_by(
+    county,
+    date
+  ) %>%
+  summarise(
+    malaria_cases = sum(
+      malaria_cases,
+      na.rm = TRUE
+    ),
+    population = first(population),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    malaria_incidence =
+      malaria_cases /
+      population *
+      1000
+  )
+
+
+# ----------------------------------------------------------
+# Calculate overall monthly average across the 12 counties
+# ----------------------------------------------------------
+
+monthly_average_incidence <- county_monthly_incidence %>%
+  group_by(date) %>%
+  summarise(
+    average_incidence = mean(
+      malaria_incidence,
+      na.rm = TRUE
+    ),
+    .groups = "drop"
+  )
+
+
+# ----------------------------------------------------------
+# Plot
+# ----------------------------------------------------------
+
+p_county_malaria <- ggplot(
+  county_monthly_incidence,
+  aes(
+    x = date,
+    y = malaria_incidence,
+    colour = county,
+    group = county
+  )
+) +
+
+  # County-specific lines
+  geom_line(
+    linewidth = 0.6,
+    alpha = 0.75
+  ) +
+
+  # Bold overall monthly average line
+  geom_line(
+    data = monthly_average_incidence,
+    aes(
+      x = date,
+      y = average_incidence
+    ),
+    inherit.aes = FALSE,
+    colour = "black",
+    linewidth = 1.6,
+    linetype = "solid"
+  ) +
+
+  labs(
+    title = "Monthly Malaria Incidence by County, 2016–2025",
+    
+    x = "Year",
+    y = "Malaria incidence per 1,000 population",
+    colour = "County"
+  ) +
+
+  theme_minimal() +
+
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      hjust = 0.5
+    ),
+    plot.subtitle = element_text(
+      hjust = 0.5
+    ),
+    legend.position = "right"
+  )
+
+
+# ----------------------------------------------------------
+# Display plot
+# ----------------------------------------------------------
+
+p_county_malaria
+
+
+# ----------------------------------------------------------
+# Save plot
+# ----------------------------------------------------------
+
+ggsave(
+  "~/Malaria_Project/04_outputs/plots/monthly_malaria_incidence_by_county.png",
+  plot = p_county_malaria,
+  width = 12,
+  height = 7,
+  dpi = 300
+)
+```
+
+
+
+# 4. Seasonal malaria incidence pattern
+
+This section examines whether malaria incidence followed a seasonal pattern. For each calendar month, malaria cases reported across all selected counties and years were combined and divided by the corresponding combined population, then multiplied by 1,000. This produced one pooled incidence value for January, February, March, and each of the remaining months across 2016–2025.
+
+```{r}
+seasonal_pattern <- baseline_data %>%
+  group_by(month) %>%
+  summarise(
+    cases = sum(malaria_cases, na.rm = TRUE),
+    population = sum(population, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    seasonal_incidence = cases / population * 1000
+  )
+```
+
+```{r}
+p3 <- ggplot(
+  seasonal_pattern,
+  aes(month, seasonal_incidence)
+) +
+  geom_line(color = "steelblue", linewidth = 0.9) +
+  geom_point(color = "steelblue", size = 2) +
+  scale_x_continuous(breaks = 1:12) +
+  labs(
+    title = "Average Monthly Malaria Incidence Pattern, 2016–2025",
+    x = "Month",
+    y = "Average monthly incidence per 1,000 population"
+  ) +
+  theme_minimal()
+
+p3
+
+ggsave(
+  "../04_outputs/plots/average_monthly_malaria_incidence_pattern.png",
+  p3,
+  width = 9,
+  height = 6,
+  dpi = 300
+)
+```
+ The figure shows a clear seasonal pattern in malaria incidence across the selected counties from 2016 to 2025. Average monthly incidence declined from January to April, reaching its lowest level in April. Incidence then increased sharply from May and remained relatively high between May and September, with the highest incidence observed in July. A marked decline occurred in October, followed by comparatively lower incidence levels in November and December. These findings demonstrate temporal heterogeneity in malaria incidence across the calendar months.
+
+```{r}
+yearly_trend <- baseline_data %>%
+  group_by(year) %>%
+  summarise(
+    cases = sum(malaria_cases, na.rm = TRUE),
+    population = sum(population, na.rm = TRUE) / 12,
+    .groups = "drop"
+  ) %>%
+  mutate(
+    annual_incidence = cases / population * 1000
+  )
+```
+
+```{r}
+p4 <- ggplot(yearly_trend, aes(year, annual_incidence)) +
+  geom_line(color = "steelblue", linewidth = 0.9) +
+  geom_point(color = "steelblue", size = 2) +
+  scale_x_continuous(breaks = 2016:2025) +
+  labs(
+    title = "Annual Malaria Incidence Trend, 2016–2025",
+    x = "Year",
+    y = "Annual malaria incidence per 1,000 population"
+  ) +
+  theme_minimal()
+
+p4
+
+ggsave(
+  "../04_outputs/plots/annual_malaria_incidence_trend.png",
+  p4,
+  width = 9,
+  height = 6,
+  dpi = 300
+)
+```
+The annual malaria incidence trend showed considerable year-to-year variation between 2016 and 2025. The highest annual incidence was observed in 2016, followed by a sharp decline in 2017. Incidence increased gradually in 2018 and 2019, then rose markedly in 2020. A decline occurred in 2021, followed by another increase from 2022 to 2023. Incidence decreased slightly in 2024 and declined further in 2025. Overall, the pattern demonstrates temporal heterogeneity in malaria incidence, with no consistent upward or downward trend across the study period.
+----------------
+
+# 6. Rainfall patterns
+
+This section describes spatial and temporal variation in monthly rainfall across the selected counties from 2016 to 2025.
+
+```{r}
+# ==========================================================
+# A. Monthly rainfall trends by county
+#    with overall monthly average
+# ==========================================================
+
+county_monthly_rainfall <- baseline_data %>%
+  mutate(
+    date = as.Date(date)
+  ) %>%
+  select(
+    county,
+    date,
+    rainfall_mm
+  )
+
+# ----------------------------------------------------------
+# Overall monthly average rainfall across the 12 counties
+# ----------------------------------------------------------
+
+monthly_average_rainfall <- county_monthly_rainfall %>%
+  group_by(date) %>%
+  summarise(
+    average_rainfall = mean(
+      rainfall_mm,
+      na.rm = TRUE
+    ),
+    .groups = "drop"
+  )
+
+# ----------------------------------------------------------
+# Plot
+# ----------------------------------------------------------
+
+p_rainfall_counties <- ggplot(
+  county_monthly_rainfall,
+  aes(
+    x = date,
+    y = rainfall_mm,
+    colour = county,
+    group = county
+  )
+) +
+  geom_line(
+    linewidth = 0.6,
+    alpha = 0.75
+  ) +
+  geom_line(
+    data = monthly_average_rainfall,
+    aes(
+      x = date,
+      y = average_rainfall
+    ),
+    inherit.aes = FALSE,
+    colour = "black",
+    linewidth = 1.6
+  ) +
+  labs(
+    title = "Monthly Rainfall by County, 2016–2025",
+    x = "Year",
+    y = "Rainfall (mm)",
+    colour = "County"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      hjust = 0.5
+    ),
+    legend.position = "right"
+  )
+
+p_rainfall_counties
+
+ggsave(
+  "~/Malaria_Project/04_outputs/plots/monthly_rainfall_by_county.png",
+  plot = p_rainfall_counties,
+  width = 12,
+  height = 7,
+  dpi = 300
+)
+```
+
+
+```{r}
+seasonal_rainfall <- baseline_data %>%
+  group_by(month) %>%
+  summarise(
+    mean_rainfall = mean(rainfall_mm, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+p7 <- ggplot(seasonal_rainfall, aes(month, mean_rainfall)) +
+  geom_line(color = "steelblue", linewidth = 0.9) +
+  geom_point(color = "steelblue", size = 2) +
+  scale_x_continuous(breaks = 1:12) +
+  labs(
+    title = "Average Monthly Rainfall Pattern, 2016–2025",
+    x = "Month",
+    y = "Average rainfall (mm)"
+  ) +
+  theme_minimal()
+
+p7
+
+ggsave(
+  "../04_outputs/plots/average_monthly_rainfall_pattern.png",
+  p7,
+  width = 9,
+  height = 6,
+  dpi = 300
+)
+
+```
+The figure shows a clear seasonal rainfall pattern across the selected counties from 2016 to 2025. Average rainfall was lowest in January and February, then increased sharply from March to April. The highest rainfall occurred in April, followed by a decline from May to September. Rainfall increased again in October and November, showing a second, smaller peak, before declining in December.
+---------------------------
+
+# 7. Temperature patterns
+
+This section describes spatial and seasonal variation in monthly temperature across the selected counties from 2016 to 2025.
+
+```{r}
+# ==========================================================
+# A. Monthly temperature trends by county
+#    with overall monthly average
+# ==========================================================
+
+county_monthly_temperature <- baseline_data %>%
+  mutate(
+    date = as.Date(date)
+  ) %>%
+  select(
+    county,
+    date,
+    temperature_c
+  )
+
+
+# ----------------------------------------------------------
+# Overall monthly average temperature across the 12 counties
+# ----------------------------------------------------------
+
+monthly_average_temperature <- county_monthly_temperature %>%
+  group_by(date) %>%
+  summarise(
+    average_temperature = mean(
+      temperature_c,
+      na.rm = TRUE
+    ),
+    .groups = "drop"
+  )
+
+
+# ----------------------------------------------------------
+# Plot
+# ----------------------------------------------------------
+
+p_temperature_counties <- ggplot(
+  county_monthly_temperature,
+  aes(
+    x = date,
+    y = temperature_c,
+    colour = county,
+    group = county
+  )
+) +
+  geom_line(
+    linewidth = 0.6,
+    alpha = 0.75
+  ) +
+  geom_line(
+    data = monthly_average_temperature,
+    aes(
+      x = date,
+      y = average_temperature
+    ),
+    inherit.aes = FALSE,
+    colour = "black",
+    linewidth = 1.6
+  ) +
+  labs(
+    title = "Monthly Temperature by County, 2016–2025",
+    x = "Year",
+    y = "Temperature (°C)",
+    colour = "County"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      hjust = 0.5
+    ),
+    legend.position = "right"
+  )
+
+
+# ----------------------------------------------------------
+# Display plot
+# ----------------------------------------------------------
+
+p_temperature_counties
+
+
+# ----------------------------------------------------------
+# Save plot
+# ----------------------------------------------------------
+
+ggsave(
+  "~/Malaria_Project/04_outputs/plots/monthly_temperature_by_county.png",
+  plot = p_temperature_counties,
+  width = 12,
+  height = 7,
+  dpi = 300
+)
+```
+
+
+
+
+# B. Average monthly temperature pattern
+```{r}
+seasonal_temperature <- baseline_data %>%
+  group_by(month) %>%
+  summarise(
+    mean_temperature = mean(temperature_c, na.rm = TRUE),
+    .groups = "drop"
+  )
+p9 <- ggplot(
+  seasonal_temperature,
+  aes(month, mean_temperature)
+) +
+  geom_line(color = "steelblue", linewidth = 0.9) +
+  geom_point(color = "steelblue", size = 2) +
+  scale_x_continuous(breaks = 1:12) +
+  labs(
+    title = "Average Monthly Temperature Pattern, 2016–2025",
+    x = "Month",
+    y = "Average temperature (°C)"
+  ) +
+  theme_minimal()
+
+p9
+
+ggsave(
+  "../04_outputs/plots/average_monthly_temperature_pattern.png",
+  p9,
+  width = 9,
+  height = 6,
+  dpi = 300
+)
+```
+The observed spatial and seasonal variation in temperature provides important descriptive context for the subsequent analysis of its relationship with malaria incidence.
+
+-----------------------
+# 8. NDVI patterns
+
+This section describes spatial and seasonal variation in NDVI across the selected counties from 2016 to 2025. Higher NDVI values generally indicate greener or denser vegetation, while lower values indicate less vegetation cover.
+
+
+```{r}
+# ==========================================================
+# A. Monthly NDVI trends by county
+#    with overall monthly average
+# ==========================================================
+
+county_monthly_ndvi <- baseline_data %>%
+  mutate(
+    date = as.Date(date)
+  ) %>%
+  select(
+    county,
+    date,
+    ndvi
+  )
+
+# ----------------------------------------------------------
+# Overall monthly average NDVI across the 12 counties
+# ----------------------------------------------------------
+
+monthly_average_ndvi <- county_monthly_ndvi %>%
+  group_by(date) %>%
+  summarise(
+    average_ndvi = mean(
+      ndvi,
+      na.rm = TRUE
+    ),
+    .groups = "drop"
+  )
+
+# ----------------------------------------------------------
+# Plot
+# ----------------------------------------------------------
+
+p_ndvi_counties <- ggplot(
+  county_monthly_ndvi,
+  aes(
+    x = date,
+    y = ndvi,
+    colour = county,
+    group = county
+  )
+) +
+  geom_line(
+    linewidth = 0.6,
+    alpha = 0.75
+  ) +
+  geom_line(
+    data = monthly_average_ndvi,
+    aes(
+      x = date,
+      y = average_ndvi
+    ),
+    inherit.aes = FALSE,
+    colour = "black",
+    linewidth = 1.6
+  ) +
+  labs(
+    title = "Monthly NDVI by County, 2016–2025",
+    x = "Year",
+    y = "NDVI",
+    colour = "County"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      hjust = 0.5
+    ),
+    legend.position = "right"
+  )
+
+p_ndvi_counties
+
+ggsave(
+  "~/Malaria_Project/04_outputs/plots/monthly_ndvi_by_county.png",
+  plot = p_ndvi_counties,
+  width = 12,
+  height = 7,
+  dpi = 300
+)
+```
+
+
+# B. Average monthly NDVI pattern
+
+```{r}
+seasonal_ndvi <- baseline_data %>%
+  group_by(month) %>%
+  summarise(
+    mean_ndvi = mean(ndvi, na.rm = TRUE),
+    .groups = "drop"
+  )
+p11 <- ggplot(seasonal_ndvi, aes(month, mean_ndvi)) +
+  geom_line(color = "steelblue", linewidth = 0.9) +
+  geom_point(color = "steelblue", size = 2) +
+  scale_x_continuous(breaks = 1:12) +
+  labs(
+    title = "Average Monthly NDVI Pattern, 2016–2025",
+    x = "Month",
+    y = "Average NDVI"
+  ) +
+  theme_minimal()
+
+p11
+
+ggsave(
+  "../04_outputs/plots/average_monthly_ndvi_pattern.png",
+  p11,
+  width = 9,
+  height = 6,
+  dpi = 300
+)
+
+```
+The figure shows a distinct seasonal pattern in NDVI across the selected counties from 2016 to 2025. Average NDVI declined from January to February, then increased sharply from March and reached its highest level in May. NDVI decreased from June to September before increasing again from October to December. This pattern demonstrates temporal variation in vegetation greenness across the calendar months.
+------------------
+
+
+
+
+# 9. Land-cover patterns
+
+Land-cover data were available annually. Distinct county-year records were therefore selected before summarisation to avoid repeatedly counting the same annual values across the monthly rows. The dominant land-cover class was identified as the class with the highest average proportion in each county during 2016–2025.
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(sf)
+library(ggplot2)
+
+# Prepare dominant land-cover class for each study county
+dominant_landcover <- baseline_data %>%
+  select(
+    county, year,
+    barren_prop, cropland_prop, forest_prop,
+    grassland_prop, shrub_savanna_prop,
+    urban_prop, water_prop, wetland_prop
+  ) %>%
+  distinct() %>%
+  group_by(county) %>%
+  summarise(
+    across(ends_with("_prop"), ~ mean(.x, na.rm = TRUE)),
+    .groups = "drop"
+  ) %>%
+  pivot_longer(
+    cols = ends_with("_prop"),
+    names_to = "landcover",
+    values_to = "proportion"
+  ) %>%
+  group_by(county) %>%
+  slice_max(proportion, n = 1, with_ties = FALSE) %>%
+  ungroup() %>%
+  mutate(
+    landcover = gsub("_prop", "", landcover),
+    landcover = gsub("_", " ", landcover),
+    landcover = tools::toTitleCase(landcover)
+  )
+
+# Read Kenya county shapefile
+kenya_map <- st_read(
+  "../01_raw_data/shapefiles/kenya_counties/ken_admin1.shp",
+  quiet = TRUE
+)
+
+# Join dominant land cover to the Kenya map
+kenya_landcover_map <- kenya_map %>%
+  rename(county = adm1_name) %>%
+  left_join(dominant_landcover, by = "county")
+
+# Create the map
+landcover_map <- ggplot() +
+  geom_sf(
+    data = kenya_landcover_map,
+    fill = "grey90",
+    color = "white",
+    linewidth = 0.2
+  ) +
+  geom_sf(
+    data = kenya_landcover_map %>% filter(!is.na(landcover)),
+    aes(fill = landcover),
+    color = "white",
+    linewidth = 0.4
+  ) +
+  labs(
+    title = "Dominant Land-Cover Class Across the Study Counties, 2016–2025",
+    fill = "Land-cover class"
+  ) +
+  theme_void()
+
+landcover_map
+
+# Save the map
+dir.create(
+  "../04_outputs/maps/land_cover",
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+ggsave(
+  "../04_outputs/maps/land_cover/dominant_landcover_by_county.png",
+  plot = landcover_map,
+  width = 9,
+  height = 7,
+  dpi = 300,
+  bg = "white"
+)
+```
+
+The map shows spatial variation in the dominant land-cover class across the selected study counties. Grassland was the most common dominant class, particularly across the northern, western and coastal study counties. Cropland was dominant in a small number of counties, while shrub savanna was dominant in a few locations. The mapped classes represent the land-cover category with the highest average proportional coverage in each county and do not imply that other land-cover types were absent.
+
+# 10. Relative humidity patterns
+
+```{r}
+# ==========================================================
+# 10. Relative humidity patterns
+# ==========================================================
+
+# Make sure baseline_data has date in Date format
+baseline_data <- baseline_data %>%
+  mutate(
+    date = as.Date(date)
+  )
+
+# ----------------------------------------------------------
+# Monthly relative humidity trends by county
+# ----------------------------------------------------------
+
+humidity_by_county <- baseline_data %>%
+  select(
+    county,
+    date,
+    relative_humidity
+  )
+
+# ----------------------------------------------------------
+# Overall monthly average humidity across the 12 counties
+# ----------------------------------------------------------
+
+monthly_average_humidity <- humidity_by_county %>%
+  group_by(date) %>%
+  summarise(
+    average_humidity = mean(
+      relative_humidity,
+      na.rm = TRUE
+    ),
+    .groups = "drop"
+  )
+
+# ----------------------------------------------------------
+# Plot monthly humidity by county
+# ----------------------------------------------------------
+
+p_humidity_county <- ggplot(
+  humidity_by_county,
+  aes(
+    x = date,
+    y = relative_humidity,
+    colour = county,
+    group = county
+  )
+) +
+  geom_line(
+    linewidth = 0.6,
+    alpha = 0.75
+  ) +
+  geom_line(
+    data = monthly_average_humidity,
+    aes(
+      x = date,
+      y = average_humidity
+    ),
+    inherit.aes = FALSE,
+    colour = "black",
+    linewidth = 1.6
+  ) +
+  labs(
+    title = "Monthly Relative Humidity by County, 2016–2025",
+    x = "Year",
+    y = "Relative Humidity (%)",
+    colour = "County"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      hjust = 0.5
+    ),
+    legend.position = "right"
+  )
+
+p_humidity_county
+
+ggsave(
+  filename = "~/Malaria_Project/04_outputs/plots/monthly_humidity_by_county.png",
+  plot = p_humidity_county,
+  width = 12,
+  height = 7,
+  dpi = 300
+)
+
+# ----------------------------------------------------------
+# Average monthly seasonal humidity pattern
+# ----------------------------------------------------------
+
+seasonal_humidity <- baseline_data %>%
+  group_by(month) %>%
+  summarise(
+    mean_humidity = mean(relative_humidity, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+p_humidity_seasonal <- ggplot(
+  seasonal_humidity,
+  aes(
+    x = month,
+    y = mean_humidity
+  )
+) +
+  geom_line(color = "steelblue", linewidth = 0.9) +
+  geom_point(color = "steelblue", size = 2) +
+  scale_x_continuous(breaks = 1:12) +
+  labs(
+    title = "Average Monthly Relative Humidity Pattern, 2016–2025",
+    x = "Month",
+    y = "Average Relative Humidity (%)"
+  ) +
+  theme_minimal()
+
+p_humidity_seasonal
+
+ggsave(
+  filename = "~/Malaria_Project/04_outputs/plots/average_monthly_humidity_pattern.png",
+  plot = p_humidity_seasonal,
+  width = 9,
+  height = 6,
+  dpi = 300
+)
+
+# ----------------------------------------------------------
+# Optional numeric summary
+# ----------------------------------------------------------
+
+humidity_summary <- baseline_data %>%
+  summarise(
+    min_humidity = min(relative_humidity, na.rm = TRUE),
+    max_humidity = max(relative_humidity, na.rm = TRUE),
+    mean_humidity = mean(relative_humidity, na.rm = TRUE)
+  )
+
+humidity_summary
+```
+
+
+
+
+
+
+-----------------------
+# 11. Entomological/vector data description
+This section describes the availability of vector surveillance data across the selected counties from 2016 to 2025. Female Anopheles abundance was used as the main entomological indicator because female Anopheles mosquitoes transmit malaria.
+
+Vector surveillance data were not available for every county-month. Missing observations were therefore interpreted as surveillance gaps rather than zero mosquito abundance.
+```{r}
+# Read the cleaned vector dataset
+vector_data <- read_csv(
+  "~/Malaria_Project/02_clean_data/vector/vector_county_month_model_ready_2016_2025.csv",
+  show_col_types = FALSE
+)
+
+# Summarise the number of months with vector data in each county
+vector_availability <- vector_data %>%
+  group_by(county) %>%
+  summarise(
+    months_with_data = n_distinct(date),
+    .groups = "drop"
+  )
+
+# Create the plot
+p_vector_availability <- ggplot(
+  vector_availability,
+  aes(
+    x = reorder(county, months_with_data),
+    y = months_with_data
+  )
+) +
+  geom_col(fill = "steelblue") +
+  coord_flip() +
+  labs(
+    title = "Vector Surveillance Availability by County, 2016–2025",
+    x = "County",
+    y = "Months with vector data"
+  ) +
+  theme_minimal()
+
+p_vector_availability
+
+# Save the plot
+ggsave(
+  filename = "~/Malaria_Project/04_outputs/plots/vector_surveillance_availability_by_county.png",
+  plot = p_vector_availability,
+  width = 9,
+  height = 6,
+  dpi = 300
+)
+
+```
+Vector surveillance coverage was sparse and varied substantially across the selected counties. Some counties had more months with vector observations than others, while several counties had very limited surveillance coverage. This demonstrates considerable heterogeneity in entomological data availability across the study area. Missing county-month observations were interpreted as surveillance gaps rather than absence of female Anopheles mosquitoes.
+```{r}
+# ==========================================================
+# Vector summary
+# ==========================================================
+
+vector_summary <- vector_data %>%
+  summarise(
+    total_rows = n(),
+    number_of_counties = n_distinct(county),
+    first_date = min(date, na.rm = TRUE),
+    last_date = max(date, na.rm = TRUE),
+    total_female_anopheles = sum(
+      female_anopheles,
+      na.rm = TRUE
+    )
+  )
+
+vector_summary
+vector_availability_by_county <- vector_data %>%
+  group_by(county) %>%
+  summarise(
+    months_with_vector_data = n_distinct(date),
+    total_female_anopheles = sum(
+      female_anopheles,
+      na.rm = TRUE
+    ),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(months_with_vector_data))
+
+vector_availability_by_county
+```
+The figure shows unequal temporal coverage of vector surveillance data across the study counties from 2016 to 2025. Some counties had vector observations recorded for more months, while others had records for only a few months. Kirinyaga had the largest number of recorded months, followed by Turkana and West Pokot, whereas Kisumu had the fewest. This indicates that the counties were not equally represented in the vector dataset. Therefore, differences in recorded female Anopheles abundance between counties should be interpreted cautiously, because counties with more surveillance months had more opportunities for mosquitoes to be recorded.
+
+# Mean female Anopheles abundance by county
+
+```{r}
+# ==========================================================
+# Seasonal pattern of female Anopheles abundance
+# ==========================================================
+
+vector_data <- vector_data %>%
+  mutate(
+    date = as.Date(date),
+    month = lubridate::month(date)
+  )
+
+seasonal_female_anopheles <- vector_data %>%
+  filter(!is.na(female_anopheles)) %>%
+  group_by(month) %>%
+  summarise(
+    median_female_anopheles = median(female_anopheles),
+    mean_female_anopheles = mean(female_anopheles),
+    observed_records = n(),
+    .groups = "drop"
+  )
+
+seasonal_female_anopheles
+
+p_female_seasonal <- ggplot(
+  seasonal_female_anopheles,
+  aes(
+    x = month,
+    y = median_female_anopheles
+  )
+) +
+  geom_line(
+    color = "steelblue",
+    linewidth = 0.9
+  ) +
+  geom_point(
+    color = "steelblue",
+    size = 2
+  ) +
+  scale_x_continuous(
+    breaks = 1:12
+  ) +
+  labs(
+    title = "Seasonal Pattern of Female Anopheles Abundance, 2016–2025",
+    x = "Month",
+    y = "Median female Anopheles count"
+  ) +
+  theme_minimal()
+
+p_female_seasonal
+```
+
+The seasonal pattern of female Anopheles abundance varied considerably across calendar months. Median abundance was lowest in January, February and August, and highest in May, September and November, with the greatest median count observed in November. These findings suggest pronounced seasonal variation in female Anopheles abundance. However, the pattern should be interpreted cautiously because vector surveillance coverage was uneven across counties and months, and the counties contributing observations may have differed between calendar months.
+
+
+-------------
+
+
+```{r}
+# ==========================================================
+# 11B. ANOPHELES SPECIES DISTRIBUTION MAP
+# One map with pie charts by county
+# ==========================================================
+
+library(readr)
+library(dplyr)
+library(tidyr)
+library(sf)
+library(ggplot2)
+library(stringr)
+library(scatterpie)
+library(grid)
+
+# ----------------------------------------------------------
+# 1. Read cleaned Anopheles species dataset
+# ----------------------------------------------------------
+
+vector_species <- read_csv(
+  "~/Malaria_Project/02_clean_data/vector/vector_species_presence_2016_2025.csv",
+  show_col_types = FALSE
+)
+
+# ----------------------------------------------------------
+# 2. Define study counties
+# ----------------------------------------------------------
+
+study_counties <- c(
+  "Baringo",
+  "West Pokot",
+  "Turkana",
+  "Marsabit",
+  "Kwale",
+  "Kirinyaga",
+  "Kilifi",
+  "Elgeyo-Marakwet",
+  "Migori",
+  "Kisumu",
+  "Kisii",
+  "Isiolo"
+)
+
+# ----------------------------------------------------------
+# 3. Create species key
+#    We use short column codes for scatterpie
+# ----------------------------------------------------------
+
+species_key <- tibble(
+  species_recorded = c(
+    "An. gambiae s.l.",
+    "An. funestus s.l.",
+    "An. arabiensis",
+    "An. gambiae s.s.",
+    "An. funestus s.s.",
+    "An. maculipalpis",
+    "An. pharoensis",
+    "An. rufipes",
+    "Unknown Anopheles species"
+  ),
+  species_code = c(
+    "gambiae_sl",
+    "funestus_sl",
+    "arabiensis",
+    "gambiae_ss",
+    "funestus_ss",
+    "maculipalpis",
+    "pharoensis",
+    "rufipes",
+    "unknown_species"
+  )
+)
+
+# ----------------------------------------------------------
+# 4. Create county-species presence table
+#    Presence only: recorded at least once during 2016-2025
+# ----------------------------------------------------------
+
+county_species_presence <- vector_species %>%
+  distinct(
+    county,
+    species_recorded
+  ) %>%
+  mutate(
+    present = 1
+  ) %>%
+  complete(
+    county = study_counties,
+    species_recorded = species_key$species_recorded,
+    fill = list(present = 0)
+  ) %>%
+  left_join(
+    species_key,
+    by = "species_recorded"
+  ) %>%
+  select(
+    county,
+    species_code,
+    present
+  ) %>%
+  pivot_wider(
+    names_from = species_code,
+    values_from = present,
+    values_fill = 0
+  )
+
+# ----------------------------------------------------------
+# 5. Create county numbering for display
+# ----------------------------------------------------------
+
+county_ids <- tibble(
+  county = study_counties,
+  county_id = 1:length(study_counties)
+)
+
+county_species_presence <- county_species_presence %>%
+  left_join(
+    county_ids,
+    by = "county"
+  )
+
+# ----------------------------------------------------------
+# 6. Read Kenya county shapefile
+# ----------------------------------------------------------
+
+kenya_counties <- st_read(
+  "~/Malaria_Project/01_raw_data/shapefiles/kenya_counties/ken_admin1.shp",
+  quiet = TRUE
+) %>%
+  mutate(
+    county = as.character(adm1_name)
+  )
+
+study_map <- kenya_counties %>%
+  filter(
+    county %in% study_counties
+  )
+
+# ----------------------------------------------------------
+# 7. Get true county centroid points
+# ----------------------------------------------------------
+
+county_points <- study_map %>%
+  st_point_on_surface()
+
+county_coords <- st_coordinates(county_points)
+
+county_centers <- county_points %>%
+  st_drop_geometry() %>%
+  mutate(
+    x = county_coords[, 1],
+    y = county_coords[, 2]
+  ) %>%
+  select(
+    county,
+    x,
+    y
+  )
+
+# ----------------------------------------------------------
+# 8. Move some pies slightly to avoid overlap
+#    and keep arrows to the true county location
+# ----------------------------------------------------------
+
+county_centers <- county_centers %>%
+  mutate(
+    pie_x = case_when(
+      county == "Kisumu" ~ x - 0.60,
+      county == "Migori" ~ x - 0.55,
+      county == "Kisii" ~ x - 0.35,
+      county == "West Pokot" ~ x - 0.35,
+      county == "Baringo" ~ x + 0.45,
+      county == "Elgeyo-Marakwet" ~ x + 0.30,
+      county == "Kirinyaga" ~ x + 0.40,
+      county == "Kilifi" ~ x + 0.35,
+      county == "Kwale" ~ x + 0.20,
+      county == "Turkana" ~ x - 0.15,
+      TRUE ~ x
+    ),
+    pie_y = case_when(
+      county == "Kisumu" ~ y + 0.25,
+      county == "Migori" ~ y - 0.10,
+      county == "Kisii" ~ y + 0.22,
+      county == "West Pokot" ~ y + 0.25,
+      county == "Baringo" ~ y - 0.05,
+      county == "Elgeyo-Marakwet" ~ y + 0.20,
+      county == "Kirinyaga" ~ y - 0.05,
+      county == "Kilifi" ~ y + 0.10,
+      county == "Kwale" ~ y - 0.20,
+      county == "Turkana" ~ y + 0.15,
+      TRUE ~ y
+    )
+  )
+
+# ----------------------------------------------------------
+# 9. Join plotting coordinates to species data
+# ----------------------------------------------------------
+
+pie_data <- county_species_presence %>%
+  left_join(
+    county_centers,
+    by = "county"
+  )
+
+# ----------------------------------------------------------
+# 10. Pie radius
+#     You can increase or reduce this if needed
+# ----------------------------------------------------------
+
+pie_data <- pie_data %>%
+  mutate(
+    radius = 0.22
+  )
+
+# ----------------------------------------------------------
+# 11. Create county key text
+# ----------------------------------------------------------
+
+county_key_text <- county_ids %>%
+  mutate(
+    key_line = paste0(county_id, ". ", county)
+  ) %>%
+  pull(key_line) %>%
+  paste(collapse = "\n")
+
+# ----------------------------------------------------------
+# 12. Define colours for species/groups
+# ----------------------------------------------------------
+
+species_colours <- c(
+  gambiae_sl      = "#1f78b4",
+  funestus_sl     = "#e31a1c",
+  arabiensis      = "#33a02c",
+  gambiae_ss      = "#6a3d9a",
+  funestus_ss     = "#ff7f00",
+  maculipalpis    = "#a6cee3",
+  pharoensis      = "#b2df8a",
+  rufipes         = "#fb9a99",
+  unknown_species = "#bdbdbd"
+)
+
+# ----------------------------------------------------------
+# 13. Build map
+# ----------------------------------------------------------
+
+kenya_bbox <- st_bbox(kenya_counties)
+
+p_species_pie_map <- ggplot() +
+  
+  # Kenya background
+  geom_sf(
+    data = kenya_counties,
+    fill = "grey95",
+    colour = "grey75",
+    linewidth = 0.25
+  ) +
+  
+  # Study counties
+  geom_sf(
+    data = study_map,
+    fill = "grey90",
+    colour = "grey65",
+    linewidth = 0.35
+  ) +
+  
+  # Arrows/segments from pie to actual county position
+  geom_segment(
+    data = county_centers,
+    aes(
+      x = pie_x,
+      y = pie_y,
+      xend = x,
+      yend = y
+    ),
+    colour = "grey35",
+    linewidth = 0.30
+  ) +
+  
+  # Pie charts
+  geom_scatterpie(
+    data = pie_data,
+    aes(
+      x = pie_x,
+      y = pie_y,
+      r = radius
+    ),
+    cols = species_key$species_code,
+    colour = "white",
+    linewidth = 0.25
+  ) +
+  
+  # County numbers
+  geom_label(
+    data = pie_data,
+    aes(
+      x = pie_x,
+      y = pie_y + 0.33,
+      label = county_id
+    ),
+    size = 2.6,
+    label.size = 0.15,
+    fill = "white",
+    colour = "black"
+  ) +
+  
+  # County key box on the right
+  annotate(
+    "label",
+    x = kenya_bbox["xmax"] + 1.3,
+    y = kenya_bbox["ymax"] - 3.8,
+    label = county_key_text,
+    hjust = 0,
+    vjust = 1,
+    size = 3,
+    label.size = 0.25,
+    fill = "white",
+    colour = "black"
+  ) +
+  
+  # Title and legend
+  scale_fill_manual(
+    values = species_colours,
+    breaks = species_key$species_code,
+    labels = species_key$species_recorded,
+    name = "Anopheles species/groups"
+  ) +
+  
+  coord_sf(
+    xlim = c(kenya_bbox["xmin"], kenya_bbox["xmax"] + 4.2),
+    ylim = c(kenya_bbox["ymin"], kenya_bbox["ymax"]),
+    clip = "off"
+  ) +
+  
+  labs(
+    title = "Distribution of Recorded Anopheles Species in the Study Counties"
+    
+  ) +
+  
+  theme_minimal() +
+  theme(
+    axis.title = element_blank(),
+    axis.text = element_blank(),
+    axis.ticks = element_blank(),
+    panel.grid = element_blank(),
+    plot.title = element_text(
+      face = "bold",
+      size = 14
+    ),
+    plot.subtitle = element_text(
+      size = 10
+    ),
+    legend.position = c(0.14, 0.18),
+    legend.background = element_rect(
+      fill = "white",
+      colour = "grey70"
+    ),
+    legend.title = element_text(
+      face = "bold",
+      size = 10
+    ),
+    legend.text = element_text(
+      size = 8
+    ),
+    plot.margin = margin(
+      10, 100, 10, 10
+    )
+  )
+
+p_species_pie_map
+
+# ----------------------------------------------------------
+# 14. Save output
+# ----------------------------------------------------------
+
+dir.create(
+  "~/Malaria_Project/04_outputs/maps/vector_species",
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+ggsave(
+  filename = "~/Malaria_Project/04_outputs/maps/vector_species/anopheles_species_pie_map.png",
+  plot = p_species_pie_map,
+  width = 12,
+  height = 9,
+  dpi = 300,
+  bg = "white"
+)
+
+# ----------------------------------------------------------
+# 15. Optional summary table
+# ----------------------------------------------------------
+
+species_by_county <- vector_species %>%
+  distinct(
+    county,
+    species_recorded
+  ) %>%
+  group_by(county) %>%
+  summarise(
+    species_recorded = paste(
+      sort(species_recorded),
+      collapse = "; "
+    ),
+    .groups = "drop"
+  ) %>%
+  arrange(county)
+
+species_by_county
+
+write_csv(
+  species_by_county,
+  "~/Malaria_Project/04_outputs/tables/anopheles_species_by_county.csv"
+)
+```
+
+# Spatial descriptive maps
+# Spatial descriptive map of malaria incidence
+
+# Methodology section 
+Annual malaria incidence maps were generated for each year from 2016 to 2025 at county level. Annual malaria incidence was calculated as the total number of confirmed malaria cases reported in each county during a given year divided by the corresponding county population, multiplied by 1,000. The incidence values were classified using quartile thresholds calculated from the pooled county-year annual incidence values for the entire study period. The same classification thresholds and colour scale were applied to all yearly maps to allow direct comparison of spatial patterns over time.
+
+#Results section
+The yearly maps show the spatial distribution of annual malaria incidence per 1,000 population across the selected counties from 2016 to 2025. Differences in colour intensity indicate variation in malaria incidence between counties and across years. Lighter colours represent counties in the lower incidence categories, while darker colours represent counties in the higher incidence categories. Because the same quartile thresholds were applied to every map, changes in county colours reflect actual changes in incidence categories over time rather than changes in the classification scale.
+
+```{r}
+library(readr)
+library(dplyr)
+library(sf)
+library(ggplot2)
+
+sf_use_s2(FALSE)
+
+# Read malaria data
+malaria <- read_csv(
+  "../02_clean_data/merged/monthly_case_environment_base_2016_2025.csv",
+  show_col_types = FALSE
+)
+
+# Read Kenya county boundaries
+counties <- st_read(
+  "../01_raw_data/shapefiles/kenya_counties/ken_admin1.shp",
+  quiet = TRUE
+) %>%
+  mutate(
+    county = as.character(adm1_name)
+  )
+
+# Calculate annual malaria incidence per 1,000 population
+annual <- malaria %>%
+  group_by(county, year) %>%
+  summarise(
+    annual_cases = sum(malaria_cases, na.rm = TRUE),
+    population = first(population),
+    incidence = annual_cases / population * 1000,
+    .groups = "drop"
+  )
+
+# Calculate quartile cut-offs using all county-year values
+quartiles <- quantile(
+  annual$incidence,
+  probs = c(0.25, 0.50, 0.75),
+  na.rm = TRUE
+)
+
+q1 <- as.numeric(quartiles[1])
+q2 <- as.numeric(quartiles[2])
+q3 <- as.numeric(quartiles[3])
+
+quartiles
+
+# Create simple numerical labels
+class_1 <- paste0("0–", round(q1, 1))
+class_2 <- paste0(round(q1 + 0.1, 1), "–", round(q2, 1))
+class_3 <- paste0(round(q2 + 0.1, 1), "–", round(q3, 1))
+class_4 <- paste0(round(q3 + 0.1, 1), " and above")
+
+# Classify annual incidence
+annual <- annual %>%
+  mutate(
+    incidence_class = case_when(
+      incidence <= q1 ~ class_1,
+      incidence <= q2 ~ class_2,
+      incidence <= q3 ~ class_3,
+      TRUE ~ class_4
+    )
+  )
+
+# Create map colours
+incidence_colours <- setNames(
+  c(
+    "grey90",
+    "#FFF5F0",
+    "#FDE0D2",
+    "#FB6A4A",
+    "#CB181D"
+  ),
+  c(
+    "Not study county",
+    class_1,
+    class_2,
+    class_3,
+    class_4
+  )
+)
+
+# Create output folder
+output_folder <- "../04_outputs/yearly_annual_incidence_maps"
+
+dir.create(
+  output_folder,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+# Create yearly maps
+for (yr in 2016:2025) {
+
+  map_data <- counties %>%
+    left_join(
+      annual %>% filter(year == yr),
+      by = "county"
+    ) %>%
+    mutate(
+      incidence_class = ifelse(
+        is.na(incidence),
+        "Not study county",
+        incidence_class
+      ),
+      incidence_class = factor(
+        incidence_class,
+        levels = c(
+          "Not study county",
+          class_1,
+          class_2,
+          class_3,
+          class_4
+        )
+      )
+    )
+
+  yearly_map <- ggplot() +
+    geom_sf(
+      data = map_data,
+      aes(fill = incidence_class),
+      color = "grey40",
+      linewidth = 0.25
+    ) +
+    scale_fill_manual(
+      name = "Annual malaria incidence",
+      values = incidence_colours,
+      drop = FALSE
+    ) +
+    coord_sf(
+      xlim = c(33.5, 42.8),
+      ylim = c(-5.2, 5.5),
+      expand = FALSE
+    ) +
+    labs(
+      title = paste(
+        "Annual malaria incidence per 1,000 population,",
+        yr
+      )
+    ) +
+    theme_void() +
+    theme(
+      plot.title = element_text(
+        face = "bold",
+        hjust = 0.5
+      ),
+      legend.title = element_text(
+        face = "bold"
+      ),
+      plot.background = element_rect(
+        fill = "white",
+        colour = NA
+      ),
+      panel.background = element_rect(
+        fill = "white",
+        colour = NA
+      ),
+      legend.background = element_rect(
+        fill = "white",
+        colour = NA
+      )
+    )
+
+  print(yearly_map)
+
+  ggsave(
+    filename = file.path(
+      output_folder,
+      paste0(
+        "annual_malaria_incidence_",
+        yr,
+        ".png"
+      )
+    ),
+    plot = yearly_map,
+    width = 8,
+    height = 7,
+    dpi = 300,
+    bg = "white"
+  )
+}
+```
+
+
+
+
+
+
+
+-----------------
+# Spatial autocorrelation analysis using Moran's I
+
+After mapping annual malaria incidence, Moran's I was used to assess whether neighbouring counties had similar malaria incidence values. This is an exploratory spatial diagnostic used to check whether malaria incidence shows spatial clustering across the selected study counties.
+
+```{r}
+library(dplyr)
+library(sf)
+library(spdep)
+
+# Read Kenya county boundaries
+kenya_counties <- st_read(
+  "~/Malaria_Project/01_raw_data/shapefiles/kenya_counties/ken_admin1.shp",
+  quiet = TRUE
+) %>%
+  mutate(
+    county = as.character(adm1_name)
+  )
+
+# Keep only the study counties
+study_counties <- kenya_counties %>%
+  filter(
+    county %in% c(
+      "Baringo",
+      "Elgeyo-Marakwet",
+      "Isiolo",
+      "Kilifi",
+      "Kirinyaga",
+      "Kisii",
+      "Kisumu",
+      "Kwale",
+      "Marsabit",
+      "Migori",
+      "Turkana",
+      "West Pokot"
+    )
+  ) %>%
+  arrange(county)
+
+# Project the county boundaries before calculating centroids
+study_counties_projected <- st_transform(
+  study_counties,
+  21037
+)
+
+# Calculate county centroids
+county_centroids <- st_centroid(
+  study_counties_projected
+)
+
+# Extract centroid coordinates
+county_coordinates <- st_coordinates(
+  county_centroids
+)
+
+# Create the 3-nearest-neighbour structure
+knn_object <- knearneigh(
+  county_coordinates,
+  k = 3
+)
+
+neighbours_knn <- knn2nb(
+  knn_object
+)
+
+# Check the neighbour structure
+data.frame(
+  county = study_counties$county,
+  number_of_neighbours = card(neighbours_knn)
+)
+```
+
+
+
+```{r}
+
+# Create row-standardised spatial weights
+weights_knn <- nb2listw(
+  neighbours_knn,
+  style = "W",
+  zero.policy = TRUE
+)
+
+# Empty results table
+moran_results <- data.frame()
+
+# Make permutation results reproducible
+set.seed(123)
+
+# Run Global Moran's I for each year
+for (yr in 2016:2025) {
+
+  yearly_data <- study_counties %>%
+    st_drop_geometry() %>%
+    select(county) %>%
+    left_join(
+      annual %>%
+        filter(year == yr) %>%
+        select(county, incidence),
+      by = "county"
+    )
+
+  # Stop if any incidence values are missing
+  if (any(is.na(yearly_data$incidence))) {
+    stop(paste("Missing incidence values found for", yr))
+  }
+
+  # Permutation test with 999 simulations
+  moran_test <- moran.mc(
+    yearly_data$incidence,
+    listw = weights_knn,
+    nsim = 999,
+    alternative = "two.sided",
+    zero.policy = TRUE
+  )
+
+  moran_i <- as.numeric(moran_test$statistic)
+  p_value <- moran_test$p.value
+  expected_i <- -1 / (nrow(yearly_data) - 1)
+
+  conclusion <- case_when(
+    p_value < 0.05 & moran_i > 0 ~
+      "Significant positive spatial autocorrelation",
+
+    p_value < 0.05 & moran_i < 0 ~
+      "Significant negative spatial autocorrelation",
+
+    TRUE ~
+      "No significant spatial autocorrelation"
+  )
+
+  moran_results <- rbind(
+    moran_results,
+    data.frame(
+      Year = yr,
+      Morans_I = round(moran_i, 4),
+      Expected_I = round(expected_i, 4),
+      P_value = round(p_value, 4),
+      Conclusion = conclusion
+    )
+  )
+}
+
+# View the final table
+moran_results
+```
+# Methodology 
+Global Moran’s I was used to assess whether annual malaria incidence was spatially autocorrelated across the 12 study counties for each year from 2016 to 2025. Annual malaria incidence was calculated as the total number of confirmed malaria cases reported in each county during a given year divided by the corresponding county population, multiplied by 1,000.
+
+A three-nearest-neighbour spatial weights matrix was used to define the spatial relationships among counties. The weights were row-standardised and applied consistently across all years. Statistical significance was assessed using 999 permutations at the 5% significance level.
+
+The hypotheses were:
+
+H0 :Annual malaria incidence is spatially random.
+H1 :Annual malaria incidence shows spatial autocorrelation.
+
+# Results
+Global Moran’s I was calculated separately for each year from 2016 to 2025. Moran’s I values ranged from −0.1299 in 2020 to 0.0730 in 2016. Weak positive values were observed in 2016, 2017, 2022 and 2023, while weak negative values were observed in the remaining years.
+
+However, all permutation p-values were greater than 0.05. Therefore, the null hypothesis of spatial randomness was not rejected for any year. This indicates that annual malaria incidence did not show statistically significant global spatial clustering or dispersion across the study counties during the study period.
+
+
+
+The Pearson dispersion statistic for the Negative Binomial model was 0.986, which was close to 1. This indicated that the model adequately accounted for the extra variation in malaria case counts and was therefore considered appropriate for the analysis.
+
+```{r}
+# ==========================================================
+# LOCAL INDICATORS OF SPATIAL ASSOCIATION (LISA)
+# ==========================================================
+
+library(dplyr)
+library(spdep)
+library(readr)
+
+# ----------------------------------------------------------
+# Empty results table
+# ----------------------------------------------------------
+
+lisa_results <- data.frame()
+
+# ----------------------------------------------------------
+# Run Local Moran's I for each year
+# ----------------------------------------------------------
+
+for (yr in 2016:2025) {
+
+  # --------------------------------------------------------
+  # 1. Prepare annual incidence data
+  # --------------------------------------------------------
+
+  yearly_data <- study_counties %>%
+    st_drop_geometry() %>%
+    select(county) %>%
+    left_join(
+      annual %>%
+        filter(year == yr) %>%
+        select(
+          county,
+          incidence
+        ),
+      by = "county"
+    )
+
+  # Check missing values
+  if (any(is.na(yearly_data$incidence))) {
+    stop(
+      paste(
+        "Missing incidence values found for",
+        yr
+      )
+    )
+  }
+
+  # --------------------------------------------------------
+  # 2. Standardise malaria incidence
+  # --------------------------------------------------------
+
+  yearly_data$incidence_z <- as.numeric(
+    scale(
+      yearly_data$incidence
+    )
+  )
+
+  # --------------------------------------------------------
+  # 3. Calculate spatial lag
+  # --------------------------------------------------------
+
+  yearly_data$spatial_lag <- as.numeric(
+    lag.listw(
+      weights_knn,
+      yearly_data$incidence_z,
+      zero.policy = TRUE
+    )
+  )
+
+  # --------------------------------------------------------
+  # 4. Run Local Moran's I
+  # --------------------------------------------------------
+
+  local_test <- localmoran_perm(
+    yearly_data$incidence_z,
+    listw = weights_knn,
+    nsim = 999,
+    alternative = "two.sided",
+    zero.policy = TRUE,
+    iseed = 123 + yr
+  )
+
+  # Convert output to normal data frame
+  local_df <- as.data.frame(
+    local_test
+  )
+
+  # --------------------------------------------------------
+  # 5. Check available Local Moran columns
+  # --------------------------------------------------------
+
+  if (yr == 2016) {
+
+    cat(
+      "\nLocal Moran output columns:\n"
+    )
+
+    print(
+      names(local_df)
+    )
+  }
+
+  # --------------------------------------------------------
+  # 6. Identify permutation p-value
+  # --------------------------------------------------------
+
+  p_columns <- grep(
+    "Sim",
+    names(local_df),
+    value = TRUE
+  )
+
+  if (length(p_columns) == 0) {
+
+    stop(
+      "No permutation p-value column was found in localmoran_perm output."
+    )
+  }
+
+  # Prefer the folded two-sided permutation p-value
+  folded_column <- grep(
+    "folded",
+    p_columns,
+    value = TRUE,
+    ignore.case = TRUE
+  )
+
+  if (length(folded_column) > 0) {
+
+    p_column <- folded_column[1]
+
+  } else {
+
+    p_column <- p_columns[1]
+  }
+
+  # --------------------------------------------------------
+  # 7. Add Local Moran results
+  # --------------------------------------------------------
+
+  yearly_data$local_moran_i <- as.numeric(
+    local_df$Ii
+  )
+
+  yearly_data$p_value <- as.numeric(
+    local_df[[p_column]]
+  )
+
+  # --------------------------------------------------------
+  # 8. Classify LISA cluster type
+  # --------------------------------------------------------
+
+  yearly_data <- yearly_data %>%
+    mutate(
+
+      lisa_cluster = case_when(
+
+        p_value < 0.05 &
+          incidence_z > 0 &
+          spatial_lag > 0 ~
+          "High-High",
+
+        p_value < 0.05 &
+          incidence_z < 0 &
+          spatial_lag < 0 ~
+          "Low-Low",
+
+        p_value < 0.05 &
+          incidence_z > 0 &
+          spatial_lag < 0 ~
+          "High-Low",
+
+        p_value < 0.05 &
+          incidence_z < 0 &
+          spatial_lag > 0 ~
+          "Low-High",
+
+        TRUE ~
+          "Not significant"
+      )
+    )
+
+  # --------------------------------------------------------
+  # 9. Add year
+  # --------------------------------------------------------
+
+  yearly_data$year <- yr
+
+  # --------------------------------------------------------
+  # 10. Keep required columns
+  # --------------------------------------------------------
+
+  yearly_results <- yearly_data %>%
+    select(
+      year,
+      county,
+      incidence,
+      local_moran_i,
+      p_value,
+      incidence_z,
+      spatial_lag,
+      lisa_cluster
+    )
+
+  # --------------------------------------------------------
+  # 11. Add to master results
+  # --------------------------------------------------------
+
+  lisa_results <- bind_rows(
+    lisa_results,
+    yearly_results
+  )
+}
+
+# ==========================================================
+# VIEW LISA RESULTS
+# ==========================================================
+
+View(
+  lisa_results
+)
+
+# ==========================================================
+# SIGNIFICANT RESULTS ONLY
+# ==========================================================
+
+significant_lisa <- lisa_results %>%
+  filter(
+    p_value < 0.05
+  ) %>%
+  arrange(
+    year,
+    county
+  )
+
+View(
+  significant_lisa
+)
+
+# Also show in console
+significant_lisa
+
+# ==========================================================
+# COUNT LISA CLUSTER TYPES
+# ==========================================================
+
+lisa_summary <- lisa_results %>%
+  count(
+    year,
+    lisa_cluster
+  ) %>%
+  arrange(
+    year,
+    lisa_cluster
+  )
+
+lisa_summary
+
+# ==========================================================
+# SAVE RESULTS
+# ==========================================================
+
+write_csv(
+  lisa_results,
+  "~/Malaria_Project/04_outputs/tables/lisa_results_2016_2025.csv"
+)
+
+write_csv(
+  significant_lisa,
+  "~/Malaria_Project/04_outputs/tables/significant_lisa_clusters_2016_2025.csv"
+)
+```
+
+
+
+
+
+
+
+
+
